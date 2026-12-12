@@ -1,0 +1,21 @@
+# Geliştirme ve test artifacts — production imajına girmez.
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+tests/
+requirements-dev.txt
+
+# VERİ: yedekler ve mevcut veritabanı asla imaja kopyalanmaz.
+backup/
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+
+# Sırlar ve editör dosyaları
+.env
+.env.*
+.DS_Store
+.idea/
+.vscode/

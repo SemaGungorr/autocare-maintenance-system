@@ -1,0 +1,8 @@
+fastapi>=0.110,<1
+uvicorn[standard]>=0.27,<1
+SQLAlchemy>=2.0,<3
+pydantic>=2.6,<3
+# hashlib.scrypt bulunmayan Python derlemeleri için scrypt KDF (parola hash'leme)
+cryptography>=42,<47
+# Şema sürümleme ve SQLite owner_id migration'ı
+alembic>=1.13,<2

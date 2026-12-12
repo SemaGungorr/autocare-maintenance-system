@@ -1,0 +1,111 @@
+name: autocare
+
+# Yalnızca nginx host'a açılır. Backend/frontend iç network'te kalır.
+# Veri: autocare-data named volume — `docker compose down -v` SİLER.
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: autocare/backend:1.0.0
+    restart: unless-stopped
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      # SQLite dosyası volume içinde tutulur; yolu değiştirmeyin.
+      AUTOCARE_DATABASE_URL: ${AUTOCARE_DATABASE_URL:-sqlite:////data/autocare.db}
+      AUTOCARE_DATABASE_DIR: /data
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:8080}
+      CORS_ALLOW_CREDENTIALS: "true"
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      REQUEST_ID_HEADER: X-Request-ID
+      SESSION_TTL_SECONDS: ${SESSION_TTL_SECONDS:-28800}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      COOKIE_SAMESITE: ${COOKIE_SAMESITE:-lax}
+      SESSION_COOKIE_NAME: autocare_session
+      CSRF_COOKIE_NAME: autocare_csrf
+      RATE_LIMIT_ENABLED: "true"
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-300}
+      AUTH_IP_LIMIT: ${AUTH_IP_LIMIT:-30}
+      AUTH_ACCOUNT_LIMIT: ${AUTH_ACCOUNT_LIMIT:-5}
+      AUTH_WINDOW_SECONDS: ${AUTH_WINDOW_SECONDS:-900}
+      # nginx doğrudan peer; X-Forwarded-For yalnızca ondan okunur.
+      TRUST_PROXY_HEADERS: "true"
+      TRUSTED_PROXY_HOSTS: 172.28.0.10
+      # Boş bırakılırsa süreç başında rastgele üretilir -> restart'ta sıfırlanır.
+      RATE_LIMIT_KEY_SALT: ${RATE_LIMIT_KEY_SALT:-}
+    volumes:
+      - autocare-data:/data
+    expose:
+      - "8000"
+    networks:
+      autocare-net:
+        ipv4_address: 172.28.0.11
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import urllib.request;
+          urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=3)
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: autocare/frontend:1.0.0
+    restart: unless-stopped
+    expose:
+      - "8080"
+    networks:
+      autocare-net:
+        ipv4_address: 172.28.0.12
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  nginx:
+    build:
+      context: ./nginx
+      dockerfile: Dockerfile
+    image: autocare/nginx:1.0.0
+    restart: unless-stopped
+    # Kök dosya sistemi salt-okunur; Nginx yalnızca aşağıdaki tmpfs'e yazar.
+    read_only: true
+    tmpfs:
+      # 10001:10001 sahipliğinde yazılabilir /tmp. Nginx geçici dosya
+      # dizinlerini ve pid dosyasını burada oluşturur.
+      - /tmp:rw,noexec,nosuid,size=64m,uid=10001,gid=10001,mode=0755
+    ports:
+      - "${HTTP_PORT:-8080}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    networks:
+      autocare-net:
+        ipv4_address: 172.28.0.10
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/nginx-health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  autocare-data:
+
+networks:
+  autocare-net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
